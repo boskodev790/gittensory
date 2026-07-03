@@ -28,6 +28,7 @@ import {
   listSignalSnapshots,
   listRepoGithubTotalsSnapshotHistory,
   listOtherOpenPullRequests,
+  listOtherOpenPullRequestsForAuthor,
   listOpenIssues,
   listOpenPullRequests,
   listPullRequests,
@@ -2042,9 +2043,16 @@ async function runAgentMaintenancePlanAndExecute(
       ? Math.max(1, Math.ceil(settings.contributorOpenPrCap / 2))
       : settings.contributorOpenPrCap;
   if (typeof contributorOpenPrCap === "number" && pr.authorLogin) {
-    const authorLoginLower = pr.authorLogin.toLowerCase();
-    const authorOpenPrNumbers = otherOpenPullRequests
-      .filter((other) => (other.authorLogin ?? "").toLowerCase() === authorLoginLower)
+    const otherAuthorOpenPullRequests = await listOtherOpenPullRequestsForAuthor(env, repoFullName, pr.number, pr.authorLogin);
+    const confirmedOpen = new Set<number>();
+    await Promise.all(
+      otherAuthorOpenPullRequests.map(async (other) => {
+        const liveState = await fetchLivePullRequestState(env, repoFullName, other.number, token, admissionKey).catch(() => undefined);
+        if (liveState === "open") confirmedOpen.add(other.number);
+      }),
+    );
+    const authorOpenPrNumbers = otherAuthorOpenPullRequests
+      .filter((other) => confirmedOpen.has(other.number))
       .map((other) => other.number)
       .concat(pr.number)
       .sort((a, b) => a - b);
@@ -2054,11 +2062,10 @@ async function runAgentMaintenancePlanAndExecute(
     }
     // Webhook-delivery-order guard (#2479 gate finding): delivery order is not guaranteed to match PR creation
     // order, so a sibling PR's own webhook can process before THIS PR exists in the DB and wrongly conclude the
-    // author is within the cap — nothing else would ever re-evaluate it, permanently bypassing the cap for that
-    // sibling. Now that THIS delivery has the complete picture, wake any OTHER still-open sibling that's also
-    // in the over-cap set so its own next pass re-evaluates against the complete set and self-corrects.
-    const otherOverCapSiblingNumbers = otherOpenPullRequests
-      .filter((other) => (other.authorLogin ?? "").toLowerCase() === authorLoginLower && overCapNumbers.has(other.number))
+    // author is within the cap. Use the complete author-scoped set (not the duplicate-analysis 100-row sample)
+    // and only siblings positively confirmed open, matching the issue-cap fail-safe close contract.
+    const otherOverCapSiblingNumbers = otherAuthorOpenPullRequests
+      .filter((other) => confirmedOpen.has(other.number) && overCapNumbers.has(other.number))
       .map((other) => other.number);
     if (otherOverCapSiblingNumbers.length > 0) {
       await wakeOverCapSiblingPullRequests(env, deliveryId, installationId, repoFullName, otherOverCapSiblingNumbers);
