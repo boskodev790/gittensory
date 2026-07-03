@@ -2726,7 +2726,7 @@ export async function fetchLiveBaseBranchAdvancedAt(
     repoFullName,
     `/commits/${encodeURIComponent(baseRef)}`,
     token,
-    githubRateLimitOptions(admissionKey),
+    { ...githubRateLimitOptions(admissionKey), bypassResponseCache: true },
   ).catch(() => undefined);
   return result?.data.commit?.committer?.date ?? undefined;
 }
@@ -3566,6 +3566,7 @@ async function githubJson<T>(
 type GitHubJsonRequestOptions = {
   validators?: GitHubConditionalValidators;
   rateLimitAdmissionKey?: GitHubRateLimitAdmissionKey;
+  bypassResponseCache?: boolean;
 };
 type GitHubJsonStandardOptions = GitHubJsonRequestOptions & { allowNotModified?: false };
 type GitHubJsonConditionalOptions = GitHubJsonRequestOptions & { allowNotModified: true };
@@ -3602,6 +3603,7 @@ async function githubJsonWithHeaders<T>(
   let response = await timeoutFetch(url, {
     headers: githubRestHeaders(token, options?.validators),
     ...(options?.rateLimitAdmissionKey ? { githubRateLimitAdmission: true, githubRateLimitAdmissionKey: options.rateLimitAdmissionKey } : {}),
+    ...(options?.bypassResponseCache ? { githubBypassResponseCache: true } : {}),
   });
   if (!isGitHubResponseCacheReplay(response)) {
     await recordGitHubResponse(env, repoFullName, path, response, "rest", options?.rateLimitAdmissionKey);
