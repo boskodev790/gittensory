@@ -3,6 +3,9 @@ import {
   buildAgentCommandFeedbackMarker,
   buildMaintainerQueueDigest,
   buildPublicAgentCommandComment,
+  findUndocumentedActionCommands,
+  GITTENSORY_ACTION_COMMAND_CATALOG,
+  GITTENSORY_ACTION_COMMANDS,
   isAuthorizedCommandActor,
   isGittensoryActionCommand,
   isMaintainerOnlyCommand,
@@ -91,6 +94,40 @@ describe("GitHub mention commands", () => {
     }
     for (const qa of ["help", "ask", "preflight", "queue-summary"] as const) {
       expect(isGittensoryActionCommand(qa)).toBe(false);
+    }
+  });
+
+  it("documents every action command in the catalog (registry↔catalog parity)", () => {
+    // Parity invariant: a verb the parser recognizes but the catalog omits would silently vanish from
+    // `@gittensory help`. In production the gap must always be empty (the false branch of the filter).
+    expect(findUndocumentedActionCommands(GITTENSORY_ACTION_COMMANDS, GITTENSORY_ACTION_COMMAND_CATALOG)).toEqual([]);
+    // Every catalog entry maps to a real action verb (no help text for a command that doesn't exist).
+    const actionCommands = new Set<string>(GITTENSORY_ACTION_COMMANDS);
+    for (const entry of GITTENSORY_ACTION_COMMAND_CATALOG) {
+      expect(actionCommands.has(entry.id)).toBe(true);
+    }
+  });
+
+  it("findUndocumentedActionCommands reports a verb missing its catalog entry", () => {
+    // The true branch of the parity filter: an action verb with no catalog entry is surfaced by name.
+    expect(findUndocumentedActionCommands(["pause", "resolve"] as const, [{ id: "pause" }] as const)).toEqual(["resolve"]);
+    // A fully documented subset reports no gaps.
+    expect(findUndocumentedActionCommands(["pause"] as const, [{ id: "pause" }] as const)).toEqual([]);
+  });
+
+  it("help renders every action command under a maintainer heading with the auth + gate note", () => {
+    const help = buildPublicAgentCommandComment({
+      command: parseGittensoryMentionCommand("@gittensory help")!,
+      repo: null,
+      issue: { number: 1, title: "PR", state: "open", pull_request: {} },
+      pullRequest: null,
+      actorKind: "maintainer",
+    });
+    expect(help).toContain("Maintainer action commands");
+    expect(help).toContain("require maintainer or collaborator authorization");
+    expect(help).toContain("affect only auto-review, not the gate verdict");
+    for (const command of GITTENSORY_ACTION_COMMANDS) {
+      expect(help).toContain(`@gittensory ${command}`);
     }
   });
 

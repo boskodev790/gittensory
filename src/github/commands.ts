@@ -66,6 +66,35 @@ const GITTENSORY_ACTION_COMMAND_ALIASES: Record<string, GittensoryActionCommandN
   "re-review": "review",
 };
 
+// Public help text for the action commands. Kept OUT of GITTENSORY_MENTION_COMMAND_CATALOG (those drive the
+// exhaustive Q&A switches), but documented here so `@gittensory help` lists the control surface (#2167).
+// Every GITTENSORY_ACTION_COMMANDS verb needs exactly one entry — findUndocumentedActionCommands + a parity
+// test enforce that, so a new verb can't be added without help text. All action commands require
+// maintainer/collaborator authorization; pause/resume affect only auto-review, not the gate verdict.
+export const GITTENSORY_ACTION_COMMAND_CATALOG: ReadonlyArray<{
+  id: GittensoryActionCommandName;
+  title: string;
+  description: string;
+}> = [
+  { id: "gate-override", title: "Gate override", description: "records a maintainer override of the gate verdict for this PR." },
+  { id: "review", title: "Re-review", description: "requests a fresh review pass on the current commits (alias: re-review)." },
+  { id: "pause", title: "Pause auto-review", description: "pauses automatic review for this PR; the gate verdict is unaffected." },
+  { id: "resume", title: "Resume auto-review", description: "resumes automatic review for this PR after a pause." },
+  { id: "resolve", title: "Resolve", description: "marks an open review finding as handled." },
+  { id: "configuration", title: "Configuration", description: "summarizes the repository's effective Gittensory configuration." },
+  { id: "explain", title: "Explain", description: "explains a specific finding by id, for example `explain finding-7`." },
+];
+
+// Action verbs recognized by the parser but missing a catalog entry. Always empty in production (a parity
+// test pins it), but the pure two-argument shape lets the missing-entry branch be exercised directly (#2167).
+export function findUndocumentedActionCommands(
+  commands: readonly GittensoryActionCommandName[],
+  catalog: readonly { id: GittensoryActionCommandName }[],
+): GittensoryActionCommandName[] {
+  const documented = new Set(catalog.map((entry) => entry.id));
+  return commands.filter((name) => !documented.has(name));
+}
+
 export type GittensoryMentionCommand = {
   name: GittensoryMentionCommandName | GittensoryActionCommandName;
   raw: string;
@@ -682,6 +711,11 @@ function helpSections(): string[] {
     "- `@gittensory intake-health` summarizes contributor-intake health.",
     "- `@gittensory outcome-patterns` summarizes what the repo merges vs closes.",
     "- `@gittensory noise-report` highlights queue noise to triage first.",
+    "",
+    "**Maintainer action commands**",
+    "",
+    "- These require maintainer or collaborator authorization; `pause`/`resume` affect only auto-review, not the gate verdict.",
+    ...GITTENSORY_ACTION_COMMAND_CATALOG.map((entry) => `- \`@gittensory ${entry.id}\` (${entry.title}) ${entry.description}`),
   ];
 }
 
